@@ -30,12 +30,13 @@ namespace ska::pst::bench {
   /**
    * @brief Writes one stream (header + heaps) into a PSRDADA ring buffer.
    *
-   * Like `dada_junkdb -z -n`: the first pass over the ring fills each buffer
-   * with content via `fill`, after which buffers are only marked full, so
-   * the writer costs almost nothing and the reader is what is benchmarked.
+   * Like `dada_junkdb -z -n`, but every buffer in the ring is filled with
+   * content by prefill() before the header is written, so the cost of
+   * generating data is never part of the benchmark: once a reader has the
+   * header, run() only marks buffers full and the reader is what is timed.
    *
-   * Construction connects and locks the ring for writing; run() may then be
-   * called from its own thread.
+   * Use: construct (connects and locks the ring for writing), prefill(),
+   * write_header(), then run(), which may be called from its own thread.
    */
   class StreamWriter
   {
@@ -56,18 +57,30 @@ namespace ska::pst::bench {
       uint64_t get_nbufs() const { return nbufs; }
 
       /**
-       * @brief Write the header, then total_heaps heaps, then end-of-data.
+       * @brief Fill every buffer in the ring with heaps_per_block heaps of content.
        *
-       * @param header ASCII header text
+       * Must be called before write_header(), while no reader can be
+       * consuming data. Buffers are reused cyclically and readers do not
+       * modify them, so every block written by run() then has valid content.
+       * Rings allocated on a GPU are not filled (a warning is printed).
+       *
+       * @return the time taken, in seconds
+       */
+      double prefill(const FillFunction& fill);
+
+      //! Write the header; a reader may start as soon as this returns
+      void write_header(const std::string& header);
+
+      /**
+       * @brief Mark total_heaps heaps full, then end-of-data.
+       *
        * @param total_heaps number of heaps to write
-       * @param fill fills the first pass of buffers
        * @param start release time of the first block
        * @param heap_period minimum interval between heaps; zero means as fast as the reader allows
        * @param stop set to true to end the stream early (end-of-data is still written)
        */
-      WriterStats run(const std::string& header, uint64_t total_heaps, const FillFunction& fill,
-                      std::chrono::steady_clock::time_point start, std::chrono::duration<double> heap_period,
-                      const std::atomic<bool>& stop);
+      WriterStats run(uint64_t total_heaps, std::chrono::steady_clock::time_point start,
+                      std::chrono::duration<double> heap_period, const std::atomic<bool>& stop);
 
       const std::string& get_name() const { return name; }
 
@@ -78,6 +91,7 @@ namespace ska::pst::bench {
       uint64_t nbufs{0};
       dada_hdu_t* hdu{nullptr};
       bool locked{false};
+      bool header_written{false};
   };
 
 } // namespace ska::pst::bench

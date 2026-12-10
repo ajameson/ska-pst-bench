@@ -34,8 +34,8 @@ namespace {
                  "  -b bytes  minimum data buffer size; rounded up to whole heaps [default 33554432]\n"
                  "  -r num    number of readers [default 1]\n"
                  "  -g id     allocate the data buffers on this CUDA device [default host]\n"
-                 "  -l        lock the rings in RAM\n"
-                 "  -p        page the rings into RAM\n"
+                 "  -L        do not lock the rings in RAM [default: locked]\n"
+                 "  -P        do not page the rings into RAM [default: paged]\n"
                  "  -H        print the derived data and weights headers and sizes, then exit\n"
                  "  -x        only destroy existing rings with these keys, then exit\n"
                  "  -h        print this help\n";
@@ -54,7 +54,7 @@ int main(int argc, char* argv[]) try
   bool destroy_only = false;
 
   int c = 0;
-  while ((c = getopt(argc, argv, "f:k:K:n:b:r:g:lpHxh")) != -1)
+  while ((c = getopt(argc, argv, "f:k:K:n:b:r:g:LPHxh")) != -1)
   {
     switch (c)
     {
@@ -65,8 +65,8 @@ int main(int argc, char* argv[]) try
       case 'b': min_block_bytes = std::stoull(optarg); break;
       case 'r': base.nreaders = std::stoul(optarg); break;
       case 'g': base.device_id = std::stoi(optarg); break;
-      case 'l': base.lock = true; break;
-      case 'p': base.page = true; break;
+      case 'L': base.lock = false; break;
+      case 'P': base.page = false; break;
       case 'H': print_only = true; break;
       case 'x': destroy_only = true; break;
       case 'h': usage(); return EXIT_SUCCESS;

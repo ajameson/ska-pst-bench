@@ -12,6 +12,7 @@
 
 #include <dada_hdu.h>
 #include <ipcio.h>
+#include <sys/shm.h>
 #include <unistd.h>
 
 #include <gtest/gtest.h>
@@ -39,6 +40,7 @@ namespace {
     uint64_t bytes{0};
     uint64_t blocks{0};
     std::string first_bytes;
+    std::string last_bytes;
   };
 
   // Read a whole stream (header + data until end-of-data) like a DADA client
@@ -69,6 +71,10 @@ namespace {
       {
         result.first_bytes.assign(buf, std::min<uint64_t>(nbytes, 8)); // NOLINT
       }
+      if (nbytes > 0)
+      {
+        result.last_bytes.assign(buf, std::min<uint64_t>(nbytes, 8)); // NOLINT
+      }
       result.bytes += nbytes;
       result.blocks += (nbytes > 0) ? 1 : 0;
       ipcio_close_block_read(hdu->data_block, nbytes);
@@ -95,18 +101,23 @@ TEST(RingBufferIntegrationTest, writes_whole_and_partial_blocks_then_eod) // NOL
   RingBuffer ring(config);
 
   std::atomic<bool> stop{false};
-  uint64_t filled_blocks = 0;
+  uint64_t filled_buffers = 0;
   WriterStats stats;
   {
     StreamWriter writer(config.key, "test", heap_bytes);
     ASSERT_EQ(writer.get_heaps_per_block(), heaps_per_block);
+
+    // every buffer of the ring is filled before the header exists
+    writer.prefill([&](char* buf, uint64_t n) {
+      EXPECT_EQ(n, heaps_per_block);
+      filled_buffers++;
+      std::memset(buf, 'x', n * heap_bytes);
+    });
+    EXPECT_EQ(filled_buffers, config.nbufs);
+    writer.write_header("HDR_SIZE 4096\nNCHAN 192\n");
+
     std::thread thread([&] {
-      stats = writer.run("HDR_SIZE 4096\nNCHAN 192\n", total_heaps,
-                         [&](char* buf, uint64_t n) {
-                           filled_blocks++;
-                           std::memset(buf, 'x', n * heap_bytes);
-                         },
-                         std::chrono::steady_clock::now(), std::chrono::duration<double>(0), stop);
+      stats = writer.run(total_heaps, std::chrono::steady_clock::now(), std::chrono::duration<double>(0), stop);
     });
 
     const auto result = read_stream(config.key);
@@ -116,10 +127,27 @@ TEST(RingBufferIntegrationTest, writes_whole_and_partial_blocks_then_eod) // NOL
     EXPECT_EQ(result.bytes, total_heaps * heap_bytes);
     EXPECT_EQ(result.blocks, 6U);
     EXPECT_EQ(result.first_bytes, "xxxxxxxx");
+    EXPECT_EQ(result.last_bytes, "xxxxxxxx"); // blocks after the first pass of the ring keep the content
   }
   EXPECT_EQ(stats.blocks, 6U);
   EXPECT_EQ(stats.bytes, total_heaps * heap_bytes);
-  EXPECT_EQ(filled_blocks, config.nbufs); // only the first pass is filled
+}
+
+TEST(RingBufferIntegrationTest, enforces_prefill_header_run_order) // NOLINT
+{
+  RingBufferConfig config;
+  config.key = test_key();
+  config.nbufs = 2;
+  config.bufsz = 416 * 2; // NOLINT
+  config.hdr_bufsz = 4096; // NOLINT
+  RingBuffer ring(config);
+
+  std::atomic<bool> stop{false};
+  StreamWriter writer(config.key, "test", 416); // NOLINT
+  EXPECT_THROW(writer.run(1, std::chrono::steady_clock::now(), std::chrono::duration<double>(0), stop),
+               std::logic_error);
+  writer.write_header("HDR_SIZE 4096\n");
+  EXPECT_THROW(writer.prefill([](char*, uint64_t) {}), std::logic_error);
 }
 
 TEST(RingBufferIntegrationTest, rejects_blocks_that_are_not_whole_heaps) // NOLINT
@@ -143,6 +171,30 @@ TEST(RingBufferIntegrationTest, destructor_removes_the_ring) // NOLINT
     RingBuffer ring(config);
   }
   EXPECT_FALSE(RingBuffer::destroy_existing(config.key));
+}
+
+TEST(RingBufferIntegrationTest, rings_are_locked_by_default) // NOLINT
+{
+  RingBufferConfig config;
+  EXPECT_TRUE(config.lock);
+  EXPECT_TRUE(config.page);
+
+  config.key = test_key();
+  config.nbufs = 2;
+  config.bufsz = 4096; // NOLINT
+  config.hdr_bufsz = 4096; // NOLINT
+  RingBuffer ring(config);
+
+  // inspect the ring as a separate client would see it
+  ipcbuf_t view = IPCBUF_INIT;
+  ASSERT_EQ(ipcbuf_connect(&view, config.key), 0);
+  for (uint64_t ibuf = 0; ibuf < config.nbufs; ibuf++)
+  {
+    struct shmid_ds info{};
+    ASSERT_EQ(shmctl(view.shmid[ibuf], IPC_STAT, &info), 0); // NOLINT
+    EXPECT_TRUE(info.shm_perm.mode & SHM_LOCKED) << "buffer " << ibuf << " is not locked";
+  }
+  ipcbuf_disconnect(&view);
 }
 
 TEST(RingBufferIntegrationTest, parse_key_accepts_hex) // NOLINT

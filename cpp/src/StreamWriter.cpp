@@ -10,6 +10,7 @@
 #include <ipcio.h>
 
 #include <algorithm>
+#include <iostream>
 #include <cstring>
 #include <stdexcept>
 #include <thread>
@@ -57,13 +58,32 @@ namespace ska::pst::bench {
     dada_hdu_destroy(hdu);
   }
 
-  WriterStats StreamWriter::run(const std::string& header, uint64_t total_heaps, const FillFunction& fill,
-                                std::chrono::steady_clock::time_point start, std::chrono::duration<double> heap_period,
-                                const std::atomic<bool>& stop)
+  double StreamWriter::prefill(const FillFunction& fill)
   {
-    using clock = std::chrono::steady_clock;
+    if (header_written)
+    {
+      throw std::logic_error(name + ": prefill must be called before write_header");
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    auto* data_block = reinterpret_cast<ipcbuf_t*>(hdu->data_block);
+    if (data_block->sync->on_device_id >= 0)
+    {
+      // GPU memory cannot be written from the host here
+      std::cerr << name << ": ring is on CUDA device " << data_block->sync->on_device_id
+                << ", not prefilling it" << std::endl;
+      return 0;
+    }
+    // Write straight into each shared-memory buffer of the ring. No block is
+    // marked filled, so no reader sees any of this until run().
+    for (uint64_t ibuf = 0; ibuf < nbufs; ibuf++)
+    {
+      fill(data_block->buffer[ibuf], heaps_per_block); // NOLINT
+    }
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  }
 
-    // write the header
+  void StreamWriter::write_header(const std::string& header)
+  {
     const uint64_t hdr_bufsz = ipcbuf_get_bufsz(hdu->header_block);
     if (header.size() + 1 > hdr_bufsz)
     {
@@ -80,6 +100,17 @@ namespace ska::pst::bench {
     if (ipcbuf_mark_filled(hdu->header_block, hdr_bufsz) < 0)
     {
       throw std::runtime_error(name + ": could not mark the header filled");
+    }
+    header_written = true;
+  }
+
+  WriterStats StreamWriter::run(uint64_t total_heaps, std::chrono::steady_clock::time_point start,
+                                std::chrono::duration<double> heap_period, const std::atomic<bool>& stop)
+  {
+    using clock = std::chrono::steady_clock;
+    if (!header_written)
+    {
+      throw std::logic_error(name + ": write_header must be called before run");
     }
 
     WriterStats stats;
@@ -107,14 +138,8 @@ namespace ska::pst::bench {
         throw std::runtime_error(name + ": ipcio_open_block_write failed");
       }
 
-      // Buffers are reused cyclically and readers do not modify them, so
-      // filling only the first pass gives every block valid content.
-      if (stats.blocks < nbufs)
-      {
-        fill(buffer, nheaps);
-      }
-
-      // A partially filled block marks end-of-data in PSRDADA
+      // The content was written by prefill(), so only mark the block full.
+      // A partially filled block marks end-of-data in PSRDADA.
       if (ipcio_close_block_write(hdu->data_block, nheaps * heap_bytes) < 0)
       {
         throw std::runtime_error(name + ": ipcio_close_block_write failed");

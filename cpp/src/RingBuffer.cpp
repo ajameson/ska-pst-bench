@@ -71,13 +71,17 @@ namespace ska::pst::bench {
     }
     created = true;
 
-    // Locking and paging avoid page faults in the timed part of the benchmark
-    if (config.lock && (ipcbuf_lock(&data_block) < 0 || ipcbuf_lock(&header_block) < 0))
+    // Locking and paging avoid page faults in the timed part of the benchmark.
+    // A reader that registers the buffers with CUDA (dspsr calls
+    // dada_cuda_dbregister) then gets pinned host-to-device transfers.
+    // Data buffers on a GPU are neither locked nor paged.
+    const bool host = config.device_id < 0;
+    if (config.lock && ((host && ipcbuf_lock(&data_block) < 0) || ipcbuf_lock(&header_block) < 0))
     {
       destroy();
       throw std::runtime_error("RingBuffer: could not mlock the ring (check `ulimit -l`)");
     }
-    if (config.page && config.device_id < 0 && (ipcbuf_page(&header_block) < 0 || ipcbuf_page(&data_block) < 0))
+    if (config.page && host && (ipcbuf_page(&header_block) < 0 || ipcbuf_page(&data_block) < 0))
     {
       destroy();
       throw std::runtime_error("RingBuffer: could not page the ring into RAM");

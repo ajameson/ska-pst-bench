@@ -71,8 +71,8 @@ def dada_feed(workdir: Path, header: Path, *, key: str, block_size: int, bytes_p
             _wait(junk)
 
 
-def _wait_for_ready(proc: subprocess.Popen, timeout: float) -> None:
-    """Block until the smrb prints READY, or fail with its stderr."""
+def _wait_for_ready(proc: subprocess.Popen, name: str, timeout: float) -> None:
+    """Block until proc prints READY on stdout, or kill it and fail with its stderr."""
     sel = selectors.DefaultSelector()
     sel.register(proc.stdout, selectors.EVENT_READ)
     deadline = time.monotonic() + timeout
@@ -84,8 +84,9 @@ def _wait_for_ready(proc: subprocess.Popen, timeout: float) -> None:
             if not line:  # EOF: the process exited
                 break
     proc.kill()
+    proc.wait()
     err = proc.stderr.read() if proc.stderr else ""
-    raise RuntimeError(f"ska_pst_bench_smrb did not become ready: {err.strip()}")
+    raise RuntimeError(f"{name} did not become ready: {err.strip()}")
 
 
 @contextmanager
@@ -93,7 +94,7 @@ def ska_feed(workdir: Path, header: Path, *, data_key: str, weights_key: str, mi
              data_seconds: int, tools_dir: Path | None = None, nbufs: int = 16,
              realtime_factor: float = 0, numa_node: int | None = None) -> Iterator[Feed]:
     smrb_cmd = [find_tool("ska_pst_bench_smrb", tools_dir), "-f", str(header), "-k", data_key,
-                "-K", weights_key, "-n", str(nbufs), "-b", str(min_block_bytes), "-l", "-p"]
+                "-K", weights_key, "-n", str(nbufs), "-b", str(min_block_bytes)]
     if numa_node is not None and shutil.which("numactl"):
         smrb_cmd = ["numactl", f"--membind={numa_node}", *smrb_cmd]
     writer_cmd = [find_tool("ska_pst_bench_writer", tools_dir), "-f", str(header), "-k", data_key,
@@ -108,9 +109,14 @@ def ska_feed(workdir: Path, header: Path, *, data_key: str, weights_key: str, mi
     log.debug("$ %s", " ".join(smrb_cmd))
     smrb = subprocess.Popen(smrb_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        _wait_for_ready(smrb, timeout=60)
+        _wait_for_ready(smrb, "ska_pst_bench_smrb", timeout=60)
         log.debug("$ %s", " ".join(writer_cmd))
-        writer = subprocess.Popen(writer_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        writer = subprocess.Popen(writer_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        # The writer fills every buffer of both rings, then writes the headers
+        # and prints READY. Starting dspsr only after that keeps the cost of
+        # generating data out of the timed run (dspsr would otherwise sit
+        # waiting for the header inside its wall-clock time).
+        _wait_for_ready(writer, "ska_pst_bench_writer", timeout=300)
         feed = Feed(descriptor, writer)
         try:
             yield feed

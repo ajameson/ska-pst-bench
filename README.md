@@ -19,11 +19,14 @@ and a weights (scales + relative weights) ring buffer, read together through a
 `cpp/` provide this:
 
 - `ska_pst_bench_smrb` creates both rings, sized in whole heaps from the data
-  header, prints `READY`, and destroys them on SIGINT/SIGTERM.
+  header, locks and pages them into RAM (`-L`/`-P` to disable), prints `READY`,
+  and destroys them on SIGINT/SIGTERM. dspsr registers the locked buffers with
+  CUDA itself (`dada_cuda_dbregister`), so its host-to-device copies are pinned.
 - `ska_pst_bench_writer` writes the data and weights streams, one thread per
   ring. The weights header is derived from the data header (as ska-pst's
-  `UDPFormat` does). After the first pass over each ring, blocks are only marked
-  full, so dspsr is what gets benchmarked. It reports how long it waited for
+  `UDPFormat` does). Every buffer of both rings is filled before the headers
+  are written and it prints `READY`; after that, blocks are only marked full,
+  so dspsr is what gets benchmarked. It reports how long it waited for
   the reader.
 
 Build and test them:

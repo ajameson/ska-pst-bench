@@ -41,11 +41,11 @@ namespace ska::pst::bench {
     //! CUDA device for the data buffers, -1 for host memory
     int device_id{-1};
 
-    //! mlock the buffers into RAM
-    bool lock{false};
+    //! mlock the buffers into RAM (needs a sufficient `ulimit -l`)
+    bool lock{true};
 
     //! Touch every page now rather than on first use
-    bool page{false};
+    bool page{true};
   };
 
   /**

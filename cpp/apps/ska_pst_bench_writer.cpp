@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -40,7 +41,8 @@ namespace {
   {
     std::cout << "Usage: ska_pst_bench_writer [options] -f data_header\n"
                  "Write a synthetic SKA data stream and its weights stream into two ring buffers,\n"
-                 "one thread each. After the first pass over each ring, blocks are only marked full.\n\n"
+                 "one thread each. Every buffer of both rings is filled before the headers are\n"
+                 "written and READY is printed; after that, blocks are only marked full.\n\n"
                  "  -f file     data stream header (the one given to ska_pst_bench_smrb)\n"
                  "  -k key      data ring buffer key [default a000]\n"
                  "  -K key      weights ring buffer key [default a010]\n"
@@ -128,9 +130,30 @@ int main(int argc, char* argv[]) try
   std::cerr << "writing " << total_heaps << " heaps (" << total_heaps * layout.heap_seconds() << " s), "
             << data.get_heaps_per_block() << " heaps per block" << std::endl;
 
+  // 1. Fill every buffer of both rings before any header exists, so a reader
+  //    cannot start and the cost of generating data is outside the benchmark.
+  //    The two rings are filled concurrently.
+  auto data_fill = std::async(std::launch::async, [&] {
+    return data.prefill([&](char* buf, uint64_t n) { std::memset(buf, 0, n * layout.data_heap_bytes()); });
+  });
+  auto weights_fill = std::async(std::launch::async, [&] {
+    return weights.prefill([&](char* buf, uint64_t n) { fill_weights(buf, n, layout, scale, weight); });
+  });
+  const double data_fill_s = data_fill.get();
+  const double weights_fill_s = weights_fill.get();
+  std::cerr << std::fixed << std::setprecision(3) << "prefilled data in " << data_fill_s << "s, weights in "
+            << weights_fill_s << "s" << std::endl;
+
+  // 2. Write both headers. From here a reader can start.
+  data.write_header(data_header);
+  weights.write_header(weights_header);
+
+  // a controlling process starts the reader (dspsr) after this line
+  std::cout << "READY" << std::endl;
+
+  // 3. Mark blocks full. A common start time keeps the two streams in step.
   const std::chrono::duration<double> heap_period(realtime_factor > 0 ? layout.heap_seconds() / realtime_factor : 0);
-  // a common start time keeps the two streams in step
-  const auto start = std::chrono::steady_clock::now() + std::chrono::milliseconds(10); // NOLINT
+  const auto start = std::chrono::steady_clock::now();
 
   WriterStats data_stats;
   WriterStats weights_stats;
@@ -140,9 +163,7 @@ int main(int argc, char* argv[]) try
   std::thread data_thread([&] {
     try
     {
-      data_stats = data.run(data_header, total_heaps, [&](char* buf, uint64_t n) {
-        std::memset(buf, 0, n * layout.data_heap_bytes());
-      }, start, heap_period, stop_requested);
+      data_stats = data.run(total_heaps, start, heap_period, stop_requested);
     }
     catch (...)
     {
@@ -154,9 +175,7 @@ int main(int argc, char* argv[]) try
   std::thread weights_thread([&] {
     try
     {
-      weights_stats = weights.run(weights_header, total_heaps, [&](char* buf, uint64_t n) {
-        fill_weights(buf, n, layout, scale, weight);
-      }, start, heap_period, stop_requested);
+      weights_stats = weights.run(total_heaps, start, heap_period, stop_requested);
     }
     catch (...)
     {
