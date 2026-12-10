@@ -3,3 +3,12 @@ result.CFREQ_*
 header.CFREQ_*
 *.Summary.FULL
 *.Summary
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+summary.*.csv
+build/
+compile_commands.json
+.cache/
