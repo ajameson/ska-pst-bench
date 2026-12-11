@@ -53,3 +53,14 @@ def test_parse_log_records_cuda_allocation_size():
     r = parse_log("\tcudaMalloc failed on device 0: out of memory, 20015361792 bytes requested\n"
                   "Command exited with non-zero status 255\n20.08\n")
     assert r.out_of_memory and "20015361792" in r.memory_note
+
+
+def test_summarise_reports_gpu_subdirectories(tmp_path: Path):
+    name = "result.CFREQ_1050.BW_208.NCHAN_3885.NBIT_8.NBIN_1024.DM_364.RECHAN_5.COHERENT_1"
+    for sub in ("L40", "A100-SXM4-80GB", "."):
+        d = tmp_path / sub
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(LOG)
+    rows = summarise(tmp_path)
+    assert [r["GPU"] for r in rows] == ["", "A100-SXM4-80GB", "L40"]
+    assert all(r["FILE"] == name for r in rows)

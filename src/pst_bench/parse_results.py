@@ -28,15 +28,21 @@ def legacy_data_seconds(fields: dict[str, str]) -> int:
 
 
 def summarise(directory: Path, data_seconds: float | None = None, include_failed: bool = False) -> list[dict]:
+    """Summarise every result log under `directory`, including per-GPU subdirectories.
+
+    The GPU column is the subdirectory a log is in (empty for logs directly in
+    `directory`, such as those from the Perl scripts).
+    """
     rows = []
-    files = sorted(p for p in directory.glob("result.*") if p.is_file())
+    files = sorted(p for p in directory.rglob("result.*") if p.is_file())
     for path in files:
+        gpu = path.parent.relative_to(directory).as_posix()
         fields = parse_name(path.name)
         res = parse_log(path.read_text(errors="replace"))
         if not res.ok and not include_failed:
             continue
         secs = data_seconds or res.data_seconds or legacy_data_seconds(fields)
-        row: dict[str, object] = {"FILE": path.name, **{k: fields.get(k, "") for k in NAME_FIELDS}}
+        row: dict[str, object] = {"GPU": "" if gpu == "." else gpu, "FILE": path.name, **{k: fields.get(k, "") for k in NAME_FIELDS}}
         row.update(
             STATUS="oom" if res.out_of_memory else ("ok" if res.ok else "failed"),
             TIME_REAL=res.wall_time,
@@ -50,7 +56,7 @@ def summarise(directory: Path, data_seconds: float | None = None, include_failed
 
     # Numeric sort on the file-name parameters (ls | sort -n only sorted text)
     def key(r):
-        return tuple(float(r[k]) if r[k] != "" else -1 for k in NAME_FIELDS)
+        return (r["GPU"], *(float(r[k]) if r[k] != "" else -1 for k in NAME_FIELDS))
 
     return sorted(rows, key=key)
 

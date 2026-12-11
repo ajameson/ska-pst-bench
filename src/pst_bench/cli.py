@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import parse_results
+from .gpu import dir_label, gpu_model
 from .bands import BANDS, MEERKAT_SUBBANDS, TELESCOPES
 from .dada import require_tools
 from .dspsr import BenchPaths, FeedOptions
@@ -42,6 +43,8 @@ def _common(p: argparse.ArgumentParser) -> None:
     g.add_argument("--bench-dir", type=Path, default=_default_bench_dir(),
                    help="directory holding headers/, results/, pulsar.par, polyco.dat [default: repo root]")
     g.add_argument("--gpu", type=int, default=0, help="CUDA device [default 0]")
+    g.add_argument("--gpu-name",
+                   help="name of the results/ subdirectory [default: the --gpu model from nvidia-smi, e.g. L40]")
     g.add_argument("--key", help="DADA key of the (data) ring buffer [default aaaa, or a000 for --format ska]")
     g.add_argument("--numa-node", type=int, help="allocate the ring buffer on this NUMA node")
     g.add_argument("--data-seconds", type=int, help="seconds of data to stream [default 60 iPFB, 10 coarse]")
@@ -50,12 +53,26 @@ def _common(p: argparse.ArgumentParser) -> None:
     g.add_argument("--dspsr", default="dspsr", help="dspsr executable [default: from PATH]")
     g.add_argument("--dry-run", action="store_true", help="print the commands without running anything")
     g.add_argument("--show-log", action="store_true", help="echo dspsr output after each run")
-    g.add_argument("--csv", type=Path, help="also write the table here [default: results/summary.*.csv]")
+    g.add_argument("--csv", type=Path, help="also write the table here [default: results/<gpu>/summary.*.csv]")
     g.add_argument("-v", "--verbose", action="count", default=0)
 
 
+def _results_subdir(a: argparse.Namespace) -> str:
+    """results/ subdirectory for this run: --gpu-name, else the GPU model."""
+    if a.gpu_name:
+        return dir_label(a.gpu_name)
+    model = gpu_model(a.gpu)
+    if model is None:
+        if a.dry_run:
+            return "unknown-gpu"
+        raise SystemExit(f"pst-bench: cannot read the model of GPU {a.gpu} from nvidia-smi; "
+                         "name the results directory with --gpu-name")
+    log.info("GPU %d is %s; results go in results/%s", a.gpu, model, dir_label(model))
+    return dir_label(model)
+
+
 def _opts(a: argparse.Namespace) -> RunOptions:
-    paths = BenchPaths(a.bench_dir.resolve())
+    paths = BenchPaths(a.bench_dir.resolve(), _results_subdir(a))
     paths.check()
     fmt = getattr(a, "format", "dada")
     tools_dir = getattr(a, "tools_dir", None)

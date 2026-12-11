@@ -32,6 +32,9 @@ class BenchPaths:
     """Locations of the benchmark's input files and outputs."""
 
     root: Path
+    # Results go in results/<results_subdir>, normally named after the GPU,
+    # so runs on different systems can share one checkout or be merged later.
+    results_subdir: str = ""
 
     @property
     def headers(self) -> Path:
@@ -39,7 +42,7 @@ class BenchPaths:
 
     @property
     def results(self) -> Path:
-        return self.root / "results"
+        return self.root / "results" / self.results_subdir
 
     @property
     def ephemeris(self) -> Path:
@@ -53,7 +56,7 @@ class BenchPaths:
         for p in (self.headers, self.ephemeris, self.polyco):
             if not p.exists():
                 raise FileNotFoundError(f"{p} not found; is --bench-dir correct?")
-        self.results.mkdir(exist_ok=True)
+        self.results.mkdir(parents=True, exist_ok=True)
 
 
 @dataclass

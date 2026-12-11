@@ -43,8 +43,15 @@ Build and test them:
     uv run pst-bench band low band1 band2 band3 band4 band5   # or: band all
     uv run pst-bench parse > results.csv
 
-Each run prints a tab-separated table and writes `results/summary.<bands>.<timestamp>.csv`.
-The raw dspsr log of every run is kept in `results/result.*`.
+Each run prints a tab-separated table and writes `results/<gpu>/summary.<bands>.<timestamp>.csv`.
+The raw dspsr log of every run is kept in `results/<gpu>/result.*`.
+
+`<gpu>` is the model of the `--gpu` device from `nvidia-smi`, without the
+"NVIDIA" prefix and with spaces replaced by `_` (e.g. `L40`, `GeForce_RTX_4090`),
+so runs on different systems never overwrite each other and the `results/`
+trees from several machines can be merged. Use `--gpu-name` to choose the name
+yourself, e.g. to tell apart two systems with the same GPU. `pst-bench parse`
+reads every subdirectory and reports it in a `GPU` column.
 
 | Command | Replaces | Purpose |
 |---|---|---|
@@ -61,7 +68,7 @@ multiple of both the rechannelisation factor and the packet's `UDP_NCHAN`
 stream, `--realtime-factor 1` to pace the writer at real time, and
 `--key`/`--weights-key` to change the ring keys (default `a000`/`a010`).
 
-Useful options: `--dry-run` (print commands only), `--gpu`, `--subband 1,2`, `--whole-band` (one run over the full band instead of its four sub-bands; reported as sub-band 0), `--rechan 5,37`,
+Useful options: `--dry-run` (print commands only), `--gpu`, `--gpu-name`, `--subband 1,2`, `--whole-band` (one run over the full band instead of its four sub-bands; reported as sub-band 0), `--rechan 5,37`,
 `--nbin 1024,2048`, `--data-seconds`, `--numa-node`, `--show-log`, `-v`. See `pst-bench <command> -h`.
 
 `REALTIME_FRACTION` is processing time (wall time minus dspsr preparation and archive unloading)
