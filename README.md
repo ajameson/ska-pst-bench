@@ -60,6 +60,7 @@ reads every subdirectory and reports it in a `GPU` column.
 | `pst-bench fft BW CFREQ` | `DSPSR_Optimal_FFT*.pl`, `DSPSR_Run*.pl` | coarse-channel FFT-length sweep (`--fft N` for fixed runs, `--baseband` for one channel) |
 | `pst-bench meerkat` | `TestMeerkat.pl` | FFT sweeps for MeerKAT-like sub-bands |
 | `pst-bench parse [DIR]` | `ParseResults.csh` | CSV summary of result logs (old and new formats) |
+| `pst-bench plot [DIR]` | | PNG plots of band results from every GPU folder (needs `uv sync --extra plot`) |
 
 `band` and `ipfb` use the SKA format by default. Low uses 16-bit samples; Mid
 defaults to 8-bit (`--nbit 16` for 16-bit). Channel counts are rounded up to a
@@ -70,6 +71,21 @@ stream, `--realtime-factor 1` to pace the writer at real time, and
 
 Useful options: `--dry-run` (print commands only), `--gpu`, `--gpu-name`, `--subband 1,2`, `--whole-band` (one run over the full band instead of its four sub-bands; reported as sub-band 0), `--rechan 5,37`,
 `--nbin 1024,2048`, `--data-seconds`, `--numa-node`, `--show-log`, `-v`. See `pst-bench <command> -h`.
+
+### Plots
+
+    uv sync --extra plot
+    uv run pst-bench plot            # writes results/plots/*.png; -o DIR to choose, --gpu NAME to filter
+
+| File | Shows |
+|---|---|
+| `realtime_fraction.png` | every sub-band and whole-band run, one bar per GPU; OOM and failed runs are marked |
+| `band_totals.png` | per band and GPU: the four sub-bands summed against one whole-band run; above 1 needs more than one GPU |
+| `breakdown_<gpu>.png` | per run, the realtime fraction split by dspsr operation, plus the time `-r` does not attribute |
+| `scaling.png` | realtime fraction against input channel count, Mid and Low in separate panels |
+
+Each GPU keeps the same colour in every plot. Only logs inside a GPU folder are
+plotted; band and sub-band are worked out from each log's `CFREQ` and `BW`.
 
 `REALTIME_FRACTION` is processing time (wall time minus dspsr preparation and archive unloading)
 divided by the duration of data streamed: below 1 is faster than real time.

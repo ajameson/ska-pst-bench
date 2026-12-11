@@ -12,3 +12,4 @@ summary.*.csv
 build/
 compile_commands.json
 .cache/
+results/plots/

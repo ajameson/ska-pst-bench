@@ -161,6 +161,14 @@ def cmd_parse(a) -> int:
     return 0
 
 
+def cmd_plot(a) -> int:
+    from .plots import make_plots  # matplotlib is optional; only import it for this command
+
+    for path in make_plots(a.directory, a.output or a.directory / "plots", a.gpu):
+        print(path)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="pst-bench", description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
@@ -227,10 +235,17 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--data-seconds", type=float, help="override seconds of data per log")
     r.add_argument("--include-failed", action="store_true")
     r.add_argument("-v", "--verbose", action="count", default=0)
+
+    pl = sub.add_parser("plot", help="plot band results from every GPU (needs: uv sync --extra plot)")
+    pl.add_argument("directory", type=Path, nargs="?", default=_default_bench_dir() / "results")
+    pl.add_argument("-o", "--output", type=Path, help="directory for the PNGs [default: <directory>/plots]")
+    pl.add_argument("--gpu", action="append", help="only these GPU folders (repeatable) [default: all]")
+    pl.add_argument("-v", "--verbose", action="count", default=0)
     return p
 
 
-COMMANDS = {"band": cmd_band, "ipfb": cmd_ipfb, "fft": cmd_fft, "meerkat": cmd_meerkat, "parse": cmd_parse}
+COMMANDS = {"band": cmd_band, "ipfb": cmd_ipfb, "fft": cmd_fft, "meerkat": cmd_meerkat, "parse": cmd_parse,
+            "plot": cmd_plot}
 
 
 def main(argv: list[str] | None = None) -> int:
