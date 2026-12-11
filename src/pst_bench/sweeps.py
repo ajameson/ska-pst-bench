@@ -23,6 +23,7 @@ from .physics import (
     block_size_at_least,
     channels_for_subband,
     coherent_dedispersion_limit,
+    SubBand,
     layout_subbands,
     use_coherent_dedispersion,
 )
@@ -201,9 +202,20 @@ def benchmark_band(
     input_format: str = "ska",
     nbit: int | None = None,
     use_weights: bool = False,
+    whole_band: bool = False,
 ) -> list[BandRow]:
+    """Benchmark each sub-band of a band, or the whole band as one unit.
+
+    With whole_band=True a single run covers the full bandwidth; its row has
+    sub-band 0. The DM is the same either way, because it is evaluated at the
+    band edge, which the sub-band layout shares with the whole band.
+    """
+    if whole_band and subbands:
+        raise ValueError("choose either whole_band or specific sub-bands, not both")
     tel = band.telescope
     layout = layout_subbands(band.centre_freq, band.total_bw, list(band.subband_bws))
+    if whole_band:
+        layout = [SubBand(0, layout[0].low, layout[-1].high)]
     for sb in layout:
         log.info("SubBand %d: %s - %s (%s MHz)", sb.index, num(sb.low), num(sb.high), num(sb.bandwidth))
 

@@ -61,7 +61,7 @@ multiple of both the rechannelisation factor and the packet's `UDP_NCHAN`
 stream, `--realtime-factor 1` to pace the writer at real time, and
 `--key`/`--weights-key` to change the ring keys (default `a000`/`a010`).
 
-Useful options: `--dry-run` (print commands only), `--gpu`, `--subband 1,2`, `--rechan 5,37`,
+Useful options: `--dry-run` (print commands only), `--gpu`, `--subband 1,2`, `--whole-band` (one run over the full band instead of its four sub-bands; reported as sub-band 0), `--rechan 5,37`,
 `--nbin 1024,2048`, `--data-seconds`, `--numa-node`, `--show-log`, `-v`. See `pst-bench <command> -h`.
 
 `REALTIME_FRACTION` is processing time (wall time minus dspsr preparation and archive unloading)

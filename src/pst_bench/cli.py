@@ -86,9 +86,10 @@ def cmd_band(a) -> int:
             BANDS[name], opts, nbins=a.nbin, rechans=a.rechan, subbands=a.subband,
             pass_dm=not a.ephemeris_dm, ipfb_overlap=a.ipfb_overlap, dedispersion=a.dedispersion,
             input_format=a.format, nbit=a.nbit,
-            use_weights=a.use_weights,
+            use_weights=a.use_weights, whole_band=a.whole_band,
         )
-    _save(rows, a, opts, "-".join(names))
+    suffix = ".whole" if a.whole_band else ""
+    _save(rows, a, opts, "-".join(names) + suffix)
     return 0 if all(r.status in ("ok", "dry-run") for r in rows) else 1
 
 
@@ -151,7 +152,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("bands", nargs="+", choices=[*BANDS, "all"])
     b.add_argument("--nbin", type=_ints, help="comma-separated phase-bin counts [band default]")
     b.add_argument("--rechan", type=_ints, help="comma-separated rechannelisation factors [band default]")
-    b.add_argument("--subband", type=_ints, help="only run these 1-based sub-bands")
+    scope = b.add_mutually_exclusive_group()
+    scope.add_argument("--subband", type=_ints, help="only run these 1-based sub-bands")
+    scope.add_argument("--whole-band", action="store_true",
+                       help="process each band in one run instead of its 4 sub-bands (reported as sub-band 0)")
 
     i = sub.add_parser("ipfb", help="one iPFB run (was DSPSR_Optimal_FFT_iPFB.pl)")
     i.add_argument("nchan", type=int, help="number of PFB channels")

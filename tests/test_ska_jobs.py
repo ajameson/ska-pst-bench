@@ -70,3 +70,27 @@ def test_auto_dedispersion_follows_pst_limit():
 def test_forced_incoherent():
     job = ipfb_job(LOW, 6696, 62, rechan=216, nbin=1024, dm=30, opts=OPTS, dedispersion="incoherent")
     assert "31:A:32" in job.dspsr_args and job.dspsr_args[job.dspsr_args.index("-D") + 1] == "0"
+
+
+def test_whole_band_is_one_run_over_full_bandwidth():
+    from pst_bench.bands import BANDS
+    from pst_bench.sweeps import benchmark_band
+
+    opts = RunOptions(BenchPaths(ROOT), dry_run=True)
+    whole = benchmark_band(BANDS["band2"], opts, whole_band=True)
+    parts = benchmark_band(BANDS["band2"], opts)
+    assert len(whole) == 1 and len(parts) == 4
+    row = whole[0]
+    assert row.subband == 0
+    assert row.bw == BANDS["band2"].total_bw and row.cfreq == BANDS["band2"].centre_freq
+    assert row.dm == parts[0].dm  # same reference edge, same DM
+    assert row.nchan_in % 185 == 0 and row.nchan_in % 5 == 0
+
+
+def test_whole_band_rejects_subband_selection():
+    import pytest
+    from pst_bench.bands import BANDS
+    from pst_bench.sweeps import benchmark_band
+
+    with pytest.raises(ValueError):
+        benchmark_band(BANDS["low"], RunOptions(BenchPaths(ROOT), dry_run=True), whole_band=True, subbands=[1])
